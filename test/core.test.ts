@@ -6,7 +6,7 @@ import * as THREE from "three";
 import kit from "./fixture/kit.config.ts";
 import { windmill } from "./fixture/windmill.ts";
 import { buildKit, checkKit } from "../src/build.ts";
-import { checkManifest, measure, random, readGlb, writeGlb } from "../src/index.ts";
+import { checkManifest, fuse, measure, reduce, random, readGlb, writeGlb } from "../src/index.ts";
 import { shareImages } from "../src/share.ts";
 import { fetchSource, openSource, sha256 } from "../src/sources.ts";
 
@@ -40,6 +40,34 @@ test("instances, custom attributes, normalized colours and hidden guides", async
   let wind: THREE.BufferAttribute | undefined;
   scene.traverse((o) => { wind ??= (o as THREE.Mesh).geometry?.attributes._wind as THREE.BufferAttribute; });
   expect(wind!.getX(0)).toBeCloseTo(128 / 255);
+});
+
+test("fusing keeps the shape, the moving nodes and mirrored faces, and leaves one mesh per material", async () => {
+  const red = new THREE.MeshStandardMaterial({ name: "red" }), blue = new THREE.MeshStandardMaterial({ name: "blue" });
+  const root = new THREE.Group(), arm = new THREE.Group(), ball = new THREE.SphereGeometry(0.5, 32, 24);
+  arm.name = "arm";
+  arm.position.y = 3;
+  arm.add(new THREE.Mesh(ball, red), new THREE.Mesh(ball, red).translateX(2));
+  const mirrored = new THREE.Mesh(ball, blue);
+  mirrored.scale.x = -1;
+  root.add(arm, mirrored, new THREE.Mesh(ball, blue).translateX(-2), new THREE.Mesh(ball, red).translateZ(2));
+  const fused = fuse(root, ["arm"]), before = measure(root), after = measure(fused);
+  expect(after).toMatchObject({ triangles: before.triangles, bounds: before.bounds, draws: 3 });
+  expect(fused.getObjectByName("arm")!.position.y).toBe(3);
+  fused.traverse((o) => {
+    const { geometry } = o as THREE.Mesh;
+    if (!geometry) return;
+    // Every face still looks the way its normals say.
+    const [a, b, c, n] = Array.from({ length: 4 }, () => new THREE.Vector3());
+    for (let i = 0; i < geometry.index!.count; i += 3) {
+      const [x, y, z] = [0, 1, 2].map((k) => geometry.index!.getX(i + k));
+      a.fromBufferAttribute(geometry.attributes.position, x); b.fromBufferAttribute(geometry.attributes.position, y).sub(a); c.fromBufferAttribute(geometry.attributes.position, z).sub(a);
+      if (b.cross(c).length() > 1e-6) expect(b.dot(n.fromBufferAttribute(geometry.attributes.normal, x))).toBeGreaterThan(0);
+    }
+  });
+  const coarse = measure(await reduce(fused, 0.25));
+  expect(coarse.triangles).toBeLessThan(before.triangles * 0.4);
+  coarse.bounds.max.forEach((n, i) => expect(Math.abs(n - before.bounds.max[i])).toBeLessThan(0.1));
 });
 
 test("shared images leave the GLB and keep their bytes", async () => {

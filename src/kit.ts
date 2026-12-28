@@ -31,6 +31,12 @@ export type MadePiece = {
   clips?: THREE.AnimationClip[];
   /** Coarser models in order, each with the distance in metres from which to use it. */
   levels?: { model: THREE.Object3D; distance: number }[];
+  /** Make coarser levels from the model: the share of its triangles to keep, and the distance from which to use each. */
+  reduce?: { share: number; distance: number }[];
+  /** Nodes that a game moves itself. Everything else that stands still is joined into one mesh per material. */
+  keep?: string[];
+  /** Leave the model's meshes as they are. */
+  separate?: boolean;
   collision: Collision;
   /** Anything a game needs beside the mesh: sockets, ratios, wind, timings. */
   data?: Record<string, unknown>;

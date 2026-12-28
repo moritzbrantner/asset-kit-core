@@ -2,6 +2,8 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validateBytes } from "gltf-validator";
+import type * as THREE from "three";
+import { fuse, reduce } from "./fuse.ts";
 import { writeGlb } from "./glb.ts";
 import { checkManifest, type Collision, type Kit, type KitManifest, type LevelFile, type Piece } from "./kit.ts";
 import { measure } from "./measure.ts";
@@ -53,7 +55,10 @@ export async function buildKit(kit: Kit, root: string, log: (text: string) => vo
   }
 
   for await (const made of (await kit.pieces?.(buildContext(sources, root))) ?? []) {
-    const levels = [{ model: made.model, distance: 0 }, ...made.levels ?? []];
+    const moved = [...made.keep ?? [], ...(made.clips ?? []).flatMap((c) => c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf("."))))].filter((name) => name !== made.model.name);
+    const model = made.separate ? made.model : fuse(made.model, moved);
+    const levels = [{ model: model as THREE.Object3D, distance: 0 }, ...made.levels ?? []];
+    for (const { share, distance } of made.reduce ?? []) levels.push({ model: await reduce(model, share), distance });
     const files: LevelFile[] = [];
     for (const [i, { model, distance }] of levels.entries()) {
       // A coarse level may have merged the nodes a clip moves. It then ships without that clip.
