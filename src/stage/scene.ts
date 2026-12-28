@@ -60,6 +60,8 @@ export type ShowScene = {
   /** Multiplies the ground's colour. */
   groundTint?: string;
   bloom?: number;
+  /** Thickness of the air per metre, for landscapes: 0.012 greys a hill at sixty metres. */
+  haze?: number;
   build(stage: Stage, values: Values): Promise<Built> | Built;
 };
 export type Theme = { accent: string; ink: string; paper: string; display?: string; body?: string };
