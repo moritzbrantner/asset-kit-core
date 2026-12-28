@@ -112,9 +112,34 @@ function join(names: string[], items: Bag["items"]) {
       index[corner++] = at;
     }
   }
+  // Cutting tools leave triangles without any area. They draw nothing and have no normal, so they go.
+  const at = lists.find((l) => l.name === "position")!.array, p = (i: number, out: THREE.Vector3) => out.fromArray(at as unknown as number[], i * 3);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let kept = 0;
+  for (let i = 0; i < corner; i += 3) {
+    const [x, y, z] = [index[i], index[i + 1], index[i + 2]];
+    p(x, a);
+    if (p(y, b).sub(a).cross(p(z, c).sub(a)).lengthSq() < 1e-20) continue;
+    index[kept++] = x;
+    index[kept++] = y;
+    index[kept++] = z;
+  }
+  const order = new Map<number, number>();
+  for (let i = 0; i < kept; i++) {
+    let to = order.get(index[i]);
+    if (to === undefined) order.set(index[i], to = order.size);
+    index[i] = to;
+  }
+  for (const list of lists) {
+    const next = new (list.array.constructor as new (n: number) => THREE.TypedArray)(order.size * list.itemSize);
+    for (const [from, to] of order) for (let s = 0; s < list.itemSize; s++) next[to * list.itemSize + s] = list.array[from * list.itemSize + s];
+    list.array = next;
+  }
+  vertices = order.size;
   const geometry = new THREE.BufferGeometry();
   for (const { name, itemSize, normalized, array } of lists) geometry.setAttribute(name, new THREE.BufferAttribute(array.slice(0, vertices * itemSize), itemSize, normalized));
-  geometry.setIndex(new THREE.BufferAttribute(vertices > 65535 ? index : new Uint16Array(index), 1));
+  const used = index.subarray(0, kept);
+  geometry.setIndex(new THREE.BufferAttribute(vertices > 65535 ? Uint32Array.from(used) : Uint16Array.from(used), 1));
   return geometry;
 }
 
