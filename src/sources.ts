@@ -101,7 +101,9 @@ export function buildContext(sources: OpenSource[], root: string): BuildContext 
       if (!entry) throw new Error(`${name} has no ${key} at ${level}`);
       await MeshoptDecoder.ready;
       const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
-      return await readGlb(await io.writeBinary(await io.read(join(directory, entry.path))));
+      const document = await io.read(join(directory, entry.path));
+      for (const extension of document.getRoot().listExtensionsUsed()) if (extension.extensionName.endsWith("meshopt_compression")) extension.dispose();
+      return await readGlb(await io.writeBinary(document));
     },
   };
 }
