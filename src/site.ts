@@ -1,5 +1,5 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { compressGlb } from "./compress.ts";
 import type { Kit, KitManifest } from "./kit.ts";
 import { sha256 } from "./sources.ts";
@@ -20,8 +20,14 @@ export async function packGeometry(kit: string) {
   await writeFile(file, `${JSON.stringify(manifest, null, 1)}\n`);
 }
 
+/** Skies and floors for the stage: every sky, because visitors choose the light, and the floors the kit asks for. */
+export async function copyStage(to: string, grounds?: Kit["grounds"]) {
+  const wanted = grounds && new Set<string>(["concrete", ...grounds]);
+  await cp(join(import.meta.dir, "../assets"), to, { recursive: true, filter: (path) => !wanted || basename(dirname(path)) !== "ground" || wanted.has(basename(path).split("-")[0]) });
+}
+
 /** Bundle the kit's `site/index.html` and put the built kit and the texture decoder beside it. */
-export async function buildSite(root: string) {
+export async function buildSite(root: string, grounds?: Kit["grounds"]) {
   const out = join(root, "dist/site");
   await rm(out, { recursive: true, force: true });
   const result = await Bun.build({ entrypoints: [join(root, "site/index.html")], outdir: out, minify: true, target: "browser", publicPath: "./" });
@@ -31,7 +37,7 @@ export async function buildSite(root: string) {
   await mkdir(join(out, "basis"), { recursive: true });
   const three = dirname(Bun.resolveSync("three/package.json", root));
   for (const file of ["basis_transcoder.js", "basis_transcoder.wasm"]) await cp(join(three, "examples/jsm/libs/basis", file), join(out, "basis", file));
-  await cp(join(import.meta.dir, "../assets"), join(out, "stage"), { recursive: true });
+  await copyStage(join(out, "stage"), grounds);
   return out;
 }
 

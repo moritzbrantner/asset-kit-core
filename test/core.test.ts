@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as THREE from "three";
@@ -8,7 +8,7 @@ import { windmill } from "./fixture/windmill.ts";
 import { compressGlb, expandGlb } from "../src/compress.ts";
 import { buildKit, checkKit, coarser, frames, sameMotion } from "../src/build.ts";
 import { checkManifest, fuse, lost, measure, reduce, random, readGlb, writeGlb } from "../src/index.ts";
-import { packGeometry } from "../src/site.ts";
+import { copyStage, packGeometry } from "../src/site.ts";
 import { shareImages } from "../src/share.ts";
 import { fetchSource, openSource, sha256 } from "../src/sources.ts";
 
@@ -122,6 +122,14 @@ test("packed geometry comes back within a hair of what went in", async () => {
   for (let i = 0; i < a.attributes.position.array.length; i++) worst = Math.max(worst, Math.abs(a.attributes.position.array[i] - b.attributes.position.array[i]));
   expect(worst).toBeLessThan(0.0006);
   expect([...b.attributes._wind.array]).toEqual([...a.attributes._wind.array]);
+});
+
+test("a page carries only the floors its scenes lay", async () => {
+  const to = await mkdtemp(join(tmpdir(), "stage-"));
+  await copyStage(to, ["grass"]);
+  expect([...new Set((await readdir(join(to, "ground"))).map((f) => f.split("-")[0]))].sort()).toEqual(["concrete", "grass"]);
+  expect((await readdir(join(to, "sky"))).length).toBeGreaterThan(5);
+  await rm(to, { recursive: true });
 });
 
 test("shared images leave the GLB and keep their bytes", async () => {

@@ -53,14 +53,14 @@ async function pack() {
 switch (command) {
   case "build": await buildKit(kit, root); break;
   case "check": await check(); break;
-  case "site": console.log(await buildSite(root)); break;
+  case "site": console.log(await buildSite(root, kit.grounds)); break;
   case "shots": await shots(); break;
   case "serve": console.log(String(serveSite(root, Number(rest[0]) || 4800).url)); break;
   case "pack": await pack(); break;
   case "all":
     await buildKit(kit, root);
     await check();
-    await buildSite(root);
+    await buildSite(root, kit.grounds);
     await shots();
     await pack();
     break;
