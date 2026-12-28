@@ -5,15 +5,16 @@ import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { N8AOPass } from "n8ao";
 import { writeGlb } from "../glb.ts";
 import type { KitManifest } from "../kit.ts";
 import { measure } from "../measure.ts";
 import { catalogue, pieceList } from "./catalogue.ts";
 import { controlPanel, element, parse } from "./controls.ts";
-import { lights, moods } from "./light.ts";
+import { groundDisc, lights, moods } from "./light.ts";
 import type { Built, Mood, Showcase, ShowScene, Stage, Values } from "./scene.ts";
 import "./stage.css";
 
@@ -23,19 +24,6 @@ export { element } from "./controls.ts";
 type Probe = { ready: boolean; error?: string; scenes: { id: string; title: string }[]; facts: Record<string, string | number>; spread(): number };
 declare global {
   interface Window { kitStage: Probe }
-}
-
-/** Fades the ground into the sky, so that no hard edge says where the stage ends. */
-function rim() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const context = canvas.getContext("2d")!;
-  const fade = context.createRadialGradient(128, 128, 50, 128, 128, 127);
-  fade.addColorStop(0, "#fff");
-  fade.addColorStop(1, "#000");
-  context.fillStyle = fade;
-  context.fillRect(0, 0, 256, 256);
-  return new THREE.CanvasTexture(canvas);
 }
 
 export async function showcase(options: Showcase) {
@@ -71,15 +59,18 @@ export async function showcase(options: Showcase) {
   orbit.enableDamping = true;
   orbit.maxPolarAngle = Math.PI * 0.53;
   const lighting = lights(scene, renderer);
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 96).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.95, alphaMap: rim(), transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-  ground.receiveShadow = true;
-  ground.renderOrder = -1;
-  scene.add(ground);
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+  const ground = groundDisc();
+  scene.add(ground.disc);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
+  const occlusion = new N8AOPass(scene, camera, 4, 4);
+  occlusion.configuration.gammaCorrection = false;
+  occlusion.configuration.intensity = 2.4;
+  occlusion.setQualityMode("High");
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0, 0.5, 1);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(occlusion);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  composer.addPass(new SMAAPass());
 
   const manifest = await fetch("kit/kit.json").then((r) => {
     if (!r.ok) throw new Error(`kit.json: ${r.status}`);
@@ -121,18 +112,16 @@ export async function showcase(options: Showcase) {
     probe.facts = { ...built.facts?.(), ...(current.id === "pieces" ? {} : { Triangles: cost.triangles.toLocaleString("en"), "Draw calls": cost.draws }) };
     facts.replaceChildren(...Object.entries(probe.facts).flatMap(([k, v]) => [element("dt", {}, k), element("dd", {}, String(v))]));
   }
-  function frame() {
+  async function frame() {
     const { min, max } = measure(built!.object).bounds;
     const box = new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max));
     const ball = box.getBoundingSphere(new THREE.Sphere());
     const size = Math.max(ball.radius, 0.05);
-    lighting.apply(mood, size, ball.center);
-    const disc = current.ground ?? Math.max(12, size * 5);
-    ground.visible = disc > 0;
-    ground.scale.setScalar(Math.max(disc / 2, 0.001));
-    (ground.material as THREE.MeshStandardMaterial).color.set(current.groundColor ?? "#8b8a80");
+    const disc = current.groundSize ?? (moods[mood].open ? Math.max(120, size * 40) : Math.max(16, size * 9));
+    occlusion.configuration.aoRadius = Math.min(Math.max(size * 0.22, 0.02), 2.5);
+    occlusion.configuration.distanceFalloff = 0.6;
     camera.near = size / 200;
-    camera.far = Math.max(size * 60, disc * 2);
+    camera.far = Math.max(size * 40, disc * 1.5);
     orbit.minDistance = size * 0.08;
     orbit.maxDistance = size * 9;
     if (refit) {
@@ -152,6 +141,7 @@ export async function showcase(options: Showcase) {
     }
     camera.updateProjectionMatrix();
     orbit.update();
+    await Promise.all([lighting.apply(mood, size, ball.center), ground.lay(current.ground ?? "concrete", disc, current.groundTint ?? "#ffffff")]);
   }
   function draw() {
     bloom.strength = current.bloom ?? 0;
@@ -176,7 +166,8 @@ export async function showcase(options: Showcase) {
       });
       scene.add(built.object);
       built.sample?.(time, camera);
-      frame();
+      await frame();
+      if (mine !== generation) return;
       showFacts();
       status.textContent = "";
       delete probe.error;
@@ -233,7 +224,7 @@ export async function showcase(options: Showcase) {
   const groups = Map.groupBy(scenes, (s) => s.group ?? "See it work");
   nav.replaceChildren(...[...groups].map(([group, items]) => element("section", {}, element("h3", {}, group), ...items.map((s) => element("a", { href: `#/${s.id}` }, s.title)))));
   addEventListener("hashchange", open);
-  light.onchange = () => { mood = light.value as Mood; address(); if (built) frame(); };
+  light.onchange = () => { mood = light.value as Mood; address(); if (built) void frame().then(draw); };
   play.onclick = () => { playing = !playing; };
   scrub.oninput = () => { playing = false; time = scrub.valueAsNumber; };
   download.onclick = async () => {

@@ -1,1 +1,1 @@
-{ "extends": "./tsconfig.kit.json", "include": ["src", "test", "example"] }
+{ "extends": "./tsconfig.kit.json", "include": ["src", "test"] }

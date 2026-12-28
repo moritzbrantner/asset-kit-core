@@ -1,69 +1,122 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import type { Mood } from "./scene.ts";
+import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import type { Ground, Mood } from "./scene.ts";
 
-type Look = { zenith: string; horizon: string; low: string; sun: string; power: number; fill: number; at: [number, number, number]; environment: number; exposure: number };
-export const moods: Record<Mood, Look> = {
-  studio: { zenith: "#4d5358", horizon: "#7c8182", low: "#595d5e", sun: "#fff1df", power: 3.4, fill: 0.5, at: [5, 8, 6], environment: 0.62, exposure: 1 },
-  day: { zenith: "#3f76ad", horizon: "#c8dbe2", low: "#8b9a8d", sun: "#fff0d2", power: 4.4, fill: 1.1, at: [6, 9, 4], environment: 0.38, exposure: 0.95 },
-  overcast: { zenith: "#8b979e", horizon: "#c3c9c8", low: "#82877f", sun: "#eef2f4", power: 1.6, fill: 1.9, at: [2, 10, 3], environment: 0.5, exposure: 1 },
-  dusk: { zenith: "#27324f", horizon: "#e29462", low: "#4b3f42", sun: "#ffad69", power: 4.2, fill: 0.7, at: [8, 3.1, 3], environment: 0.28, exposure: 1.02 },
-  night: { zenith: "#070c18", horizon: "#1d2b40", low: "#10161f", sun: "#a9c3ec", power: 1.15, fill: 0.34, at: [-5, 7, 4], environment: 0.13, exposure: 1.12 },
+type Look = {
+  sky: string;
+  /** Where the sun or key light stands in the photograph, so that shadows agree with it. */
+  sun: [number, number, number];
+  color: string;
+  power: number;
+  environment: number;
+  background: number;
+  blur: number;
+  exposure: number;
+  /** Outdoors the horizon is far away: the sky is a sharp picture of its own, and the ground reaches it. */
+  open?: true;
 };
+export const moods: Record<Mood, Look> = {
+  studio: { sky: "studio", sun: [0.556, 0.8, 0.6], color: "#fff4e6", power: 2.6, environment: 0.75, background: 0.5, blur: 0.55, exposure: 0.95 },
+  workshop: { sky: "workshop", sun: [0.3, 0.9, 0.45], color: "#ffe2bd", power: 2.2, environment: 0.85, background: 0.55, blur: 0.3, exposure: 0.95 },
+  day: { sky: "day", sun: [0.556, 0.74, 0.379], color: "#fff1da", power: 4.6, environment: 0.85, background: 1.5, blur: 0, exposure: 0.82, open: true },
+  overcast: { sky: "overcast", sun: [0.6, 0.78, 0.1], color: "#f1f4f7", power: 1.1, environment: 0.95, background: 1.3, blur: 0, exposure: 0.85, open: true },
+  dusk: { sky: "dusk", sun: [0.799, 0.26, 0.598], color: "#ffae6b", power: 4.6, environment: 0.62, background: 1.1, blur: 0, exposure: 0.9, open: true },
+  night: { sky: "night", sun: [0.777, 0.33, 0.558], color: "#a9c2ef", power: 1.5, environment: 0.32, background: 0.26, blur: 0, exposure: 1.05, open: true },
+};
+const metres: Record<Exclude<Ground, "none">, number> = { cobbles: 2.2, concrete: 3, forest: 2.4, grass: 2.2, dirt: 6, planks: 2.4, snow: 2.6, rock: 5 };
 
-/** One sky, one sun with shadows, one soft fill. Every scene and mood shares them. */
+/** Photographed skies light the scene and stand behind it. One directional light adds the sun's shadows. */
 export function lights(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+  const skies = new Map<string, Promise<{ sky: THREE.Texture; light: THREE.Texture }>>();
   const generator = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  scene.environment = generator.fromScene(room, 0.04).texture;
-  generator.dispose();
-  const uniforms = { zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, glow: { value: new THREE.Color() } };
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms,
-    vertexShader: "varying vec3 way; void main(){ way = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }",
-    fragmentShader: `uniform vec3 zenith, horizon, low, sun, glow; varying vec3 way;
-      void main(){ vec3 d = normalize(way);
-        vec3 c = d.y > 0. ? mix(horizon, zenith, pow(d.y, .55)) : mix(horizon, low, pow(-d.y, .35));
-        c += glow * (pow(max(dot(d, sun), 0.), 6.) * .16 + pow(max(dot(d, sun), 0.), 90.) * .35);
-        gl_FragColor = vec4(c * (1. + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022), 1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }));
-  sky.frustumCulled = false;
-  sky.renderOrder = -1000;
+  const sky = (name: string, open?: true) => {
+    let ready = skies.get(name);
+    if (!ready) skies.set(name, ready = Promise.all([new HDRLoader().loadAsync(`stage/sky/${name}.hdr`), open && new THREE.TextureLoader().loadAsync(`stage/sky/${name}.jpg`)]).then(([texture, picture]) => {
+      texture.mapping = THREE.EquirectangularReflectionMapping;
+      // The directional light already is the sun. Its disc in the photograph would add it twice and leave sparks.
+      const data = texture.image.data as Uint16Array, most = THREE.DataUtils.toHalfFloat(24);
+      for (let i = 0; i < data.length; i++) if (data[i] > most && data[i] < 0x8000) data[i] = most;
+      texture.needsUpdate = true;
+      if (picture) {
+        picture.mapping = THREE.EquirectangularReflectionMapping;
+        picture.colorSpace = THREE.SRGBColorSpace;
+      }
+      return { sky: picture || texture, light: generator.fromEquirectangular(texture).texture };
+    }));
+    return ready;
+  };
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0002;
-  sun.shadow.normalBias = 0.02;
-  const fill = new THREE.HemisphereLight();
-  scene.add(sky, sun, sun.target, fill);
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.bias = -0.0003;
+  sun.shadow.radius = 3;
+  scene.add(sun, sun.target);
   return {
-    apply(mood: Mood, size: number, centre: THREE.Vector3) {
-      const look = moods[mood];
-      const way = new THREE.Vector3(...look.at).normalize();
-      uniforms.zenith.value.set(look.zenith);
-      uniforms.horizon.value.set(look.horizon);
-      uniforms.low.value.set(look.low);
-      uniforms.glow.value.set(look.sun);
-      uniforms.sun.value.copy(way);
-      sun.color.set(look.sun);
+    async apply(mood: Mood, size: number, centre: THREE.Vector3) {
+      const look = moods[mood], way = new THREE.Vector3(...look.sun).normalize();
+      sun.color.set(look.color);
       sun.intensity = look.power;
       sun.target.position.copy(centre);
-      sun.position.copy(centre).addScaledVector(way, size * 2.5);
+      sun.position.copy(centre).addScaledVector(way, size * 3);
       const frame = sun.shadow.camera;
-      frame.left = frame.bottom = -size * 1.15;
-      frame.right = frame.top = size * 1.15;
-      frame.near = size * 0.2;
-      frame.far = size * 5;
+      frame.left = frame.bottom = -size * 1.2;
+      frame.right = frame.top = size * 1.2;
+      frame.near = size * 0.1;
+      frame.far = size * 6.5;
       frame.updateProjectionMatrix();
-      sun.shadow.needsUpdate = true;
-      fill.color.set(look.zenith).lerp(new THREE.Color("#ffffff"), 0.35);
-      fill.groundColor.set(look.low);
-      fill.intensity = look.fill;
+      sun.shadow.normalBias = size * 0.0012;
+      const maps = await sky(look.sky, look.open);
+      scene.environment = maps.light;
+      scene.background = maps.sky;
+      scene.backgroundBlurriness = look.blur;
+      scene.backgroundIntensity = look.background;
       scene.environmentIntensity = look.environment;
       renderer.toneMappingExposure = look.exposure;
+    },
+  };
+}
+
+/** A disc of photographed ground that fades into the sky. Its texture keeps its true size on any disc. */
+export function groundDisc() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext("2d")!;
+  const fade = context.createRadialGradient(128, 128, 36, 128, 128, 127);
+  fade.addColorStop(0, "#fff");
+  fade.addColorStop(0.35, "#c8c8c8");
+  fade.addColorStop(1, "#000");
+  context.fillStyle = fade;
+  context.fillRect(0, 0, 256, 256);
+  const alphaMap = new THREE.CanvasTexture(canvas);
+  const material = new THREE.MeshStandardMaterial({ alphaMap, transparent: true, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  // The rim is stretched over the disc and the surface is not, so each needs coordinates of its own.
+  const geometry = new THREE.CircleGeometry(1, 128).rotateX(-Math.PI / 2);
+  geometry.setAttribute("uv1", geometry.attributes.uv.clone());
+  alphaMap.channel = 1;
+  const disc = new THREE.Mesh(geometry, material);
+  disc.receiveShadow = true;
+  disc.renderOrder = -1;
+  disc.userData.guide = true;
+  const loader = new THREE.TextureLoader(), loaded = new Map<string, Promise<THREE.Texture[]>>();
+  return {
+    disc,
+    async lay(surface: Ground, diameter: number, tint: string) {
+      disc.visible = surface !== "none" && diameter > 0;
+      if (surface === "none" || !disc.visible) return;
+      disc.scale.setScalar(diameter / 2);
+      let maps = loaded.get(surface);
+      if (!maps) loaded.set(surface, maps = Promise.all(["color", "normal", "arm"].map(async (kind) => {
+        const map = await loader.loadAsync(`stage/ground/${surface}-${kind}.jpg`);
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.anisotropy = 16;
+        if (kind === "color") map.colorSpace = THREE.SRGBColorSpace;
+        return map;
+      })));
+      const [color, normal, arm] = await maps;
+      for (const map of [color, normal, arm]) map.repeat.setScalar(diameter / metres[surface]);
+      Object.assign(material, { map: color, normalMap: normal, roughnessMap: arm, aoMap: arm });
+      material.color.set(tint);
+      material.needsUpdate = true;
     },
   };
 }

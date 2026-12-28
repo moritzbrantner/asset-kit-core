@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { defineKit } from "../src/index.ts";
+import { defineKit } from "../../src/index.ts";
 import { windmill } from "./windmill.ts";
 
 export default defineKit({

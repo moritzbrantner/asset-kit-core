@@ -10,7 +10,10 @@ export type Control = { key: string; label: string; hint?: string; /** Applied t
   /** A whole number with a button that draws another. */
   | { type: "seed"; value: number }
 );
-export type Mood = "studio" | "day" | "overcast" | "dusk" | "night";
+export type Mood = "studio" | "workshop" | "day" | "overcast" | "dusk" | "night";
+
+/** Photographed ground surfaces that come with the stage. */
+export type Ground = "none" | "cobbles" | "concrete" | "forest" | "grass" | "dirt" | "planks" | "snow" | "rock";
 
 /** What a scene gives back once it is built. */
 export type Built = {
@@ -47,9 +50,12 @@ export type ShowScene = {
   /** Time shown first, for a picture that says something before anything moves. */
   start?: number;
   camera?: { position: [number, number, number]; target: [number, number, number]; fov?: number };
-  /** Diameter of the ground disc in metres. 0 leaves it out. */
-  ground?: number;
-  groundColor?: string;
+  /** What the subject stands on. A scene that brings its own terrain says `none`. */
+  ground?: Ground;
+  /** Diameter of the ground in metres. */
+  groundSize?: number;
+  /** Multiplies the ground's colour. */
+  groundTint?: string;
   bloom?: number;
   build(stage: Stage, values: Values): Promise<Built> | Built;
 };

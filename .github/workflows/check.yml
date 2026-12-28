@@ -16,6 +16,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bunx playwright install --with-deps --only-shell chromium
-      - name: Build, check and photograph the example kit
-        working-directory: example
-        run: bun ../src/cli.ts all
+      - name: Build, check and photograph the test fixture
+        working-directory: test/fixture
+        run: bun ../../src/cli.ts all

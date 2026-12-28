@@ -12,6 +12,7 @@ export async function buildSite(root: string) {
   await mkdir(join(out, "basis"), { recursive: true });
   const three = dirname(Bun.resolveSync("three/package.json", root));
   for (const file of ["basis_transcoder.js", "basis_transcoder.wasm"]) await cp(join(three, "examples/jsm/libs/basis", file), join(out, "basis", file));
+  await cp(join(import.meta.dir, "../assets"), join(out, "stage"), { recursive: true });
   return out;
 }
 

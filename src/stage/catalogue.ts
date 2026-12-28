@@ -32,7 +32,7 @@ export function catalogue(pieces: Piece[]): ShowScene {
     title: "Every piece",
     text: "Search the kit, compare levels of detail and collision, and download the exact file a game loads.",
     group: "Catalogue",
-    ground: 0,
+    ground: "none",
     mood: "studio",
     controls: [
       { key: "piece", label: "Piece", type: "choice", options: pieces.map((p) => ({ value: p.key, label: p.title })), value: pieces[0]?.key ?? "" },

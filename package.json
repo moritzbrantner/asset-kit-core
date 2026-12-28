@@ -16,6 +16,7 @@
   },
   "files": [
     "src",
+    "assets",
     "tsconfig.kit.json",
     "LICENSE"
   ],
@@ -27,6 +28,7 @@
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "gltf-validator": "^2.0.0-dev.3.10",
+    "n8ao": "^2.1.2",
     "playwright": "^1.66.1",
     "three-mesh-bvh": "^0.10.1"
   },

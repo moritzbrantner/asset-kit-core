@@ -13,7 +13,7 @@ What every asset kit repository shares, so that a kit contains only its own styl
 
 ## Start a kit
 
-Copy [`example/`](example/): `kit.config.ts` says what the kit contains, and `site/main.ts` lists its scenes. Then depend on this repository by commit:
+Start from [steampunk-kit](https://github.com/moritzbrantner/steampunk-kit), the reference kit: `kit.config.ts` says what the kit contains, and `site/main.ts` lists its scenes. ([`test/fixture/`](test/fixture/) is only the smallest thing the tests can build.) Then depend on this repository by commit:
 
 ```json
 "dependencies": {
@@ -51,3 +51,7 @@ Objects with `userData.guide = true` are drawn in the showcase and left out of e
 ## Use a kit in a game
 
 Pin `https://github.com/moritzbrantner/<kit>/releases/download/kit-v<N>/<kit>.tar` with the hash beside it. Units are metres, +Y is up. Files refer to shared textures by relative path, so keep the folders as they are.
+
+## Credits
+
+The skies and ground surfaces in `assets/` come from [Poly Haven](https://polyhaven.com) and are CC0. Skies: Studio Small 08, Industrial Workshop Foundry, Kloofendal 48d Partly Cloudy, Overcast Soil, Industrial Sunset, Kloppenheim 02. Surfaces: Cobblestone Floor 08, Concrete Floor Worn 001, Brown Mud Leaves 01, Leafy Grass, Dirt Aerial 03, Wood Planks Dirt, Snow 02, Aerial Rocks 02. Below the horizon, each outdoor sky was replaced with haze. Contact shading is [N8AO](https://github.com/N8python/n8ao) (CC0).
