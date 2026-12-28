@@ -54,8 +54,8 @@ export function lights(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   sun.shadow.radius = 3;
   scene.add(sun, sun.target);
   return {
-    async apply(mood: Mood, size: number, centre: THREE.Vector3, haze = 0) {
-      const look = moods[mood], way = new THREE.Vector3(...look.sun).normalize();
+    async apply(mood: Mood, size: number, centre: THREE.Vector3, haze = 0, turn = 0) {
+      const look = moods[mood], angle = THREE.MathUtils.degToRad(turn), way = new THREE.Vector3(...look.sun).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
       sun.color.set(look.color);
       sun.intensity = look.power;
       sun.target.position.copy(centre);
@@ -77,6 +77,9 @@ export function lights(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
       const maps = await sky(look.sky, look.open);
       scene.environment = maps.light;
       scene.background = maps.sky;
+      // The whole photograph turns, so that its sun stays where the shadows say.
+      scene.backgroundRotation.set(0, angle, 0);
+      scene.environmentRotation.set(0, angle, 0);
       scene.backgroundBlurriness = look.blur;
       scene.backgroundIntensity = look.background;
       scene.environmentIntensity = look.environment;

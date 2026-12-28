@@ -145,7 +145,7 @@ export async function showcase(options: Showcase) {
     }
     camera.updateProjectionMatrix();
     orbit.update();
-    await Promise.all([lighting.apply(mood, size, ball.center, current.haze), ground.lay(current.ground ?? "concrete", disc, current.groundTint ?? "#ffffff")]);
+    await Promise.all([lighting.apply(mood, size, ball.center, current.haze, current.turnSky), ground.lay(current.ground ?? "concrete", disc, current.groundTint ?? "#ffffff")]);
   }
   function draw() {
     bloom.strength = current.bloom ?? 0;
