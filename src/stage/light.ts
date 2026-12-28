@@ -14,14 +14,16 @@ type Look = {
   exposure: number;
   /** Outdoors the horizon is far away: the sky is a sharp picture of its own, and the ground reaches it. */
   open?: true;
+  /** What the air looks like at the horizon of the photograph. */
+  haze: string;
 };
 export const moods: Record<Mood, Look> = {
-  studio: { sky: "studio", sun: [0.556, 0.8, 0.6], color: "#fff4e6", power: 2.6, environment: 0.85, background: 0.2, blur: 0.6, exposure: 0.95 },
-  workshop: { sky: "workshop", sun: [0.3, 0.9, 0.45], color: "#ffe2bd", power: 2.2, environment: 0.85, background: 0.55, blur: 0.3, exposure: 0.95 },
-  day: { sky: "day", sun: [0.556, 0.74, 0.379], color: "#fff1da", power: 4.6, environment: 0.85, background: 1.5, blur: 0, exposure: 0.82, open: true },
-  overcast: { sky: "overcast", sun: [0.6, 0.78, 0.1], color: "#f1f4f7", power: 1.1, environment: 0.95, background: 1.3, blur: 0, exposure: 0.85, open: true },
-  dusk: { sky: "dusk", sun: [0.799, 0.26, 0.598], color: "#ffae6b", power: 4.6, environment: 0.62, background: 1.1, blur: 0, exposure: 0.9, open: true },
-  night: { sky: "night", sun: [0.777, 0.33, 0.558], color: "#a9c2ef", power: 1.5, environment: 0.32, background: 0.26, blur: 0, exposure: 1.05, open: true },
+  studio: { sky: "studio", haze: "#8d8a86", sun: [0.556, 0.8, 0.6], color: "#fff4e6", power: 2.6, environment: 0.85, background: 0.2, blur: 0.6, exposure: 0.95 },
+  workshop: { sky: "workshop", haze: "#6b5a48", sun: [0.3, 0.9, 0.45], color: "#ffe2bd", power: 2.2, environment: 0.85, background: 0.55, blur: 0.3, exposure: 0.95 },
+  day: { sky: "day", haze: "#909ab1", sun: [0.556, 0.74, 0.379], color: "#fff1da", power: 4.6, environment: 0.85, background: 1.5, blur: 0, exposure: 0.82, open: true },
+  overcast: { sky: "overcast", haze: "#969491", sun: [0.6, 0.78, 0.1], color: "#f1f4f7", power: 1.1, environment: 0.95, background: 1.3, blur: 0, exposure: 0.85, open: true },
+  dusk: { sky: "dusk", haze: "#8f98a6", sun: [0.799, 0.26, 0.598], color: "#ffae6b", power: 4.6, environment: 0.62, background: 1.1, blur: 0, exposure: 0.9, open: true },
+  night: { sky: "night", haze: "#9dacbf", sun: [0.777, 0.33, 0.558], color: "#a9c2ef", power: 1.5, environment: 0.32, background: 0.26, blur: 0, exposure: 1.05, open: true },
 };
 const metres: Record<Exclude<Ground, "none">, number> = { cobbles: 2.2, concrete: 3, forest: 2.4, grass: 2.2, dirt: 6, planks: 2.4, snow: 2.6, rock: 5 };
 
@@ -52,7 +54,7 @@ export function lights(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   sun.shadow.radius = 3;
   scene.add(sun, sun.target);
   return {
-    async apply(mood: Mood, size: number, centre: THREE.Vector3) {
+    async apply(mood: Mood, size: number, centre: THREE.Vector3, haze = 0) {
       const look = moods[mood], way = new THREE.Vector3(...look.sun).normalize();
       sun.color.set(look.color);
       sun.intensity = look.power;
@@ -65,6 +67,13 @@ export function lights(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
       frame.far = size * 6.5;
       frame.updateProjectionMatrix();
       sun.shadow.normalBias = size * 0.0012;
+      scene.fog = null;
+      if (haze > 0) {
+        const fog = new THREE.FogExp2("#ffffff", haze);
+        // As bright as the sky behind it, which may be beyond white.
+        fog.color.set(look.haze).multiplyScalar(look.background);
+        scene.fog = fog;
+      }
       const maps = await sky(look.sky, look.open);
       scene.environment = maps.light;
       scene.background = maps.sky;
