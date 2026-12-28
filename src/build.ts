@@ -1,3 +1,4 @@
+/// <reference path="./types.d.ts" />
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validateBytes } from "gltf-validator";

@@ -1,3 +1,4 @@
+/// <reference path="./types.d.ts" />
 export * from "./glb.ts";
 export * from "./kit.ts";
 export * from "./measure.ts";
