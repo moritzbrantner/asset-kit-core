@@ -29,7 +29,10 @@ export type Built = {
   /** A pointer press on the object. Return true to have the facts shown again. */
   pick?(hit: THREE.Intersection): boolean | void;
   dispose?(): void;
+  /** A view for what was built, when the subject changes size with a control. It replaces the scene's own. */
+  camera?: View;
 };
+export type View = { position: [number, number, number]; target: [number, number, number]; fov?: number };
 export type Stage = {
   kit: KitManifest;
   piece(key: string): Piece;
@@ -49,7 +52,7 @@ export type ShowScene = {
   duration?: number;
   /** Time shown first, for a picture that says something before anything moves. */
   start?: number;
-  camera?: { position: [number, number, number]; target: [number, number, number]; fov?: number };
+  camera?: View;
   /** What the subject stands on. A scene that brings its own terrain says `none`. */
   ground?: Ground;
   /** Diameter of the ground in metres. */
