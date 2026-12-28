@@ -85,6 +85,8 @@ export type Kit = {
   sources?: Source[];
   pieces?(context: BuildContext): Promise<MadePiece[]> | AsyncIterable<MadePiece>;
   budget: { /** per made piece at full detail */ triangles: number; materials: number; /** whole kit */ megabytes: number };
+  /** Ground surfaces the showcase lays, at up to 2.5 MB each. Without this list the page carries all of them. The catalogue's concrete always comes along. */
+  grounds?: ("cobbles" | "concrete" | "forest" | "grass" | "dirt" | "planks" | "snow" | "rock")[];
 };
 export const defineKit = (kit: Kit) => kit;
 
