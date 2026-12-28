@@ -98,7 +98,7 @@ export async function showcase(options: Showcase) {
   const scenes: ShowScene[] = [...options.scenes, ...(options.catalogue === false ? [] : [catalogue(manifest.pieces)])];
   probe.scenes = scenes.map(({ id, title }) => ({ id, title }));
 
-  let current: ShowScene, values: Values, built: Built | undefined, mood: Mood = "studio", generation = 0, time = 0, playing = true, last = 0, refit = true;
+  let current: ShowScene, values: Values, built: Built | undefined, mood: Mood = "studio", generation = 0, time = 0, playing = true, last = 0, refit = true, framed = "";
   const still = () => new URLSearchParams(location.hash.split("?")[1]).get("still") === "1";
 
   function address() {
@@ -125,11 +125,13 @@ export async function showcase(options: Showcase) {
     camera.far = Math.max(size * 40, disc * 1.5);
     orbit.minDistance = size * 0.08;
     orbit.maxDistance = size * 9;
-    if (refit) {
-      camera.fov = current.camera?.fov ?? 38;
-      if (current.camera) {
-        orbit.target.fromArray(current.camera.target);
-        camera.position.fromArray(current.camera.position);
+    const view = built!.camera ?? current.camera, frames = JSON.stringify(view);
+    // A choice that brings another view moves the camera. Every other rebuild leaves it where the visitor put it.
+    if (refit || frames !== framed) {
+      camera.fov = view?.fov ?? 38;
+      if (view) {
+        orbit.target.fromArray(view.target);
+        camera.position.fromArray(view.position);
         // A narrow screen needs more distance to keep the same width in view.
         if (camera.aspect < 1.2) camera.position.sub(orbit.target).multiplyScalar(Math.min(2.2, 1.2 / camera.aspect)).add(orbit.target);
       } else {
@@ -139,6 +141,7 @@ export async function showcase(options: Showcase) {
         camera.position.copy(ball.center).addScaledVector(new THREE.Vector3(0.62, 0.42, 0.9).normalize(), distance);
       }
       refit = false;
+      framed = frames;
     }
     camera.updateProjectionMatrix();
     orbit.update();
