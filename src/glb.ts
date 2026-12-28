@@ -71,6 +71,8 @@ export async function writeGlb(root: THREE.Object3D, options: { clips?: THREE.An
       array = copy;
       itemSize = 3;
     }
+    // A viewer can brighten a vertex beyond white, a glTF file cannot.
+    if (name === "color" && array instanceof Float32Array && array.some((n) => n > 1)) array = array.map((n) => Math.min(1, n));
     result = document.createAccessor(name).setType(sizes[itemSize]).setArray(array).setNormalized(attribute.normalized && !(array instanceof Float32Array)).setBuffer(buffer);
     accessors.set(attribute, result);
     return result;
@@ -93,7 +95,7 @@ export async function writeGlb(root: THREE.Object3D, options: { clips?: THREE.An
     if (result) return result;
     const m = source as THREE.MeshStandardMaterial;
     result = document.createMaterial(m.name)
-      .setBaseColorFactor([m.color?.r ?? 1, m.color?.g ?? 1, m.color?.b ?? 1, m.opacity])
+      .setBaseColorFactor([m.color?.r ?? 1, m.color?.g ?? 1, m.color?.b ?? 1, m.opacity].map((n) => Math.min(1, n)) as [number, number, number, number])
       .setMetallicFactor(m.metalness ?? 0)
       .setRoughnessFactor(m.roughness ?? 1)
       .setDoubleSided(m.side === THREE.DoubleSide)

@@ -84,6 +84,8 @@ export type Kit = {
   title: string;
   sources?: Source[];
   pieces?(context: BuildContext): Promise<MadePiece[]> | AsyncIterable<MadePiece>;
+  /** Pack the geometry of made pieces with meshopt, as the bundles of asset-tooling do. A reader then needs its decoder. */
+  compress?: true;
   budget: { /** per made piece at full detail */ triangles: number; materials: number; /** whole kit */ megabytes: number };
 };
 export const defineKit = (kit: Kit) => kit;
@@ -104,7 +106,8 @@ export function checkManifest(kit: KitManifest, budget?: Kit["budget"]): string[
     if (piece.bounds.max.every((n, i) => n - piece.bounds.min[i] <= 0)) say("is empty");
     piece.files.forEach((file, i) => {
       total += file.bytes;
-      const previous = piece.files[i - 1];
+      // A second set of far levels, such as `lod2.baked`, starts its own count.
+      const set = file.level.split(".")[1], previous = piece.files.slice(0, i).findLast((f) => f.level.split(".")[1] === set);
       if (previous && file.triangles > previous.triangles) say(`${file.level} has more triangles than ${previous.level}`);
     });
     if (budget && piece.origin.kind === "made") {

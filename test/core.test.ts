@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as THREE from "three";
 import kit from "./fixture/kit.config.ts";
 import { windmill } from "./fixture/windmill.ts";
+import { compressGlb, expandGlb } from "../src/compress.ts";
 import { buildKit, checkKit } from "../src/build.ts";
 import { checkManifest, fuse, measure, reduce, random, readGlb, writeGlb } from "../src/index.ts";
 import { shareImages } from "../src/share.ts";
@@ -70,6 +71,22 @@ test("fusing keeps the shape, the moving nodes and mirrored faces, and leaves on
   const coarse = measure(await reduce(fused, 0.25));
   expect(coarse.triangles).toBeLessThan(before.triangles * 0.4);
   coarse.bounds.max.forEach((n, i) => expect(Math.abs(n - before.bounds.max[i])).toBeLessThan(0.1));
+});
+
+test("packed geometry comes back within a hair of what went in", async () => {
+  const geometry = new THREE.TorusKnotGeometry(1, 0.3, 200, 24);
+  geometry.setAttribute("_wind", new THREE.BufferAttribute(new Uint8Array(geometry.attributes.position.count * 4).map((_, i) => i % 251), 4, true));
+  const { clips } = windmill(4), root = new THREE.Group().add(windmill(4).object, new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: new THREE.Color(1.4, 1, 1) })));
+  const plain = await writeGlb(root, { clips }), small = await compressGlb(plain), back = await readGlb(await expandGlb(small)), before = await readGlb(plain);
+  expect(small.length).toBeLessThan(plain.length * 0.5);
+  expect(measure(back.scene).triangles).toBe(measure(before.scene).triangles);
+  expect(back.clips[0].duration).toBeCloseTo(4);
+  const meshes = (o: THREE.Object3D) => { const list: THREE.Mesh[] = []; o.traverse((n) => (n as THREE.Mesh).isMesh && list.push(n as THREE.Mesh)); return list; };
+  const [a, b] = [before.scene, back.scene].map((s) => meshes(s).at(-1)!.geometry);
+  let worst = 0;
+  for (let i = 0; i < a.attributes.position.array.length; i++) worst = Math.max(worst, Math.abs(a.attributes.position.array[i] - b.attributes.position.array[i]));
+  expect(worst).toBeLessThan(0.0006);
+  expect([...b.attributes._wind.array]).toEqual([...a.attributes._wind.array]);
 });
 
 test("shared images leave the GLB and keep their bytes", async () => {
