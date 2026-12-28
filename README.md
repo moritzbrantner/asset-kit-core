@@ -3,7 +3,7 @@
 What every asset kit repository shares, so that a kit contains only its own style, systems and pieces.
 
 - **Pinned sources.** Fetch asset-tooling bundles or other kits by SHA-256 and publish or reuse their pieces.
-- **GLB without a browser.** `writeGlb` bakes three.js objects, instances, clips and custom attributes such as `_WIND`. `readGlb` reads them back with their images intact. With `compress: true` in `defineKit` the made pieces are packed with `EXT_meshopt_compression`, to a third or half of their size.
+- **GLB without a browser.** `writeGlb` bakes three.js objects, instances, clips and custom attributes such as `_WIND`. `readGlb` reads them back with their images intact. The kit's files need no extension beyond KTX2 textures. Only the page's copy is packed with `EXT_meshopt_compression`, to a third or half of its size.
 - **One manifest.** `kit.json` lists every piece with its levels, cost, bounds, collision, clips, licence and origin.
 - **Checks.** Hashes, budgets, licences, level order and the Khronos glTF validator.
 - **A showcase.** Scenes with controls, a timeline that can be scrubbed, light moods, a searchable catalogue and a GLB download, on GitHub Pages.

@@ -30,7 +30,7 @@ export function catalogue(pieces: Piece[]): ShowScene {
   return {
     id: "pieces",
     title: "Every piece",
-    text: "Search the kit, compare levels of detail and collision, and download the exact file a game loads.",
+    text: "Search the kit, compare levels of detail and collision, and download a piece. The files here are packed for the web, and the release holds them plain for games.",
     group: "Catalogue",
     ground: "none",
     mood: "studio",

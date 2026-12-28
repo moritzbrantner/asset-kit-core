@@ -8,6 +8,7 @@ import { windmill } from "./fixture/windmill.ts";
 import { compressGlb, expandGlb } from "../src/compress.ts";
 import { buildKit, checkKit, coarser, frames, sameMotion } from "../src/build.ts";
 import { checkManifest, fuse, lost, measure, reduce, random, readGlb, writeGlb } from "../src/index.ts";
+import { packGeometry } from "../src/site.ts";
 import { shareImages } from "../src/share.ts";
 import { fetchSource, openSource, sha256 } from "../src/sources.ts";
 
@@ -155,6 +156,14 @@ test("the example kit builds, checks and can be a source for another kit", async
     const again = await buildKit({ ...kit, name: "second", pieces: undefined, sources: [source] }, root, () => {});
     expect(again.pieces[0]).toMatchObject({ key: "windmill", origin: { kind: "source", source: "example" }, collision: { boxes: [{ max: [0.5, 3, 0.5] }] } });
     expect(await checkKit({ ...kit, sources: [source] }, root)).toEqual([]);
+    // The kit a game loads stays plain. Only the page's copy is packed.
+    const built = await buildKit(kit, root, () => {}), out = join(root, "dist/kit"), file = join(out, built.pieces[0].files[0].path);
+    expect(new TextDecoder().decode(await readFile(file))).not.toContain("EXT_meshopt_compression");
+    await packGeometry(out);
+    const packed = (await Bun.file(join(out, "kit.json")).json()).pieces[0].files[0], bytes = await readFile(file);
+    expect(new TextDecoder().decode(bytes)).toContain("EXT_meshopt_compression");
+    expect([packed.bytes, packed.sha256]).toEqual([bytes.length, sha256(bytes)]);
+    expect(packed.bytes).toBeLessThan(built.pieces[0].files[0].bytes);
     await expect(fetchSource({ ...source, name: "bad", sha256: "0".repeat(64) }, root)).rejects.toThrow("the pin says");
   } finally {
     await rm(root, { recursive: true, force: true });
