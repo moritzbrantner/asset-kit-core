@@ -44,6 +44,45 @@ test("instances, custom attributes, normalized colours and hidden guides", async
   expect(wind!.getX(0)).toBeCloseTo(128 / 255);
 });
 
+/** A round arm with an upper and a lower bone, bent by a clip. */
+function arm() {
+  const geometry = new THREE.CylinderGeometry(0.1, 0.1, 2, 12, 16).translate(0, 1, 0), { position } = geometry.attributes, n = position.count;
+  const joints = new Uint8Array(n * 4), weights = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { const w = THREE.MathUtils.smoothstep(position.getY(i), 0.7, 1.3); joints.set([0, 1, 0, 0], i * 4); weights.set([1 - w, w, 0, 0], i * 4); }
+  geometry.setAttribute("skinIndex", new THREE.BufferAttribute(joints, 4));
+  geometry.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
+  const [upper, lower] = ["upper", "lower"].map((name) => Object.assign(new THREE.Bone(), { name })), root = new THREE.Group(), mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ name: "hide" }));
+  root.name = "arm"; mesh.name = "skin"; lower.position.y = 1; upper.add(lower); root.add(upper, mesh);
+  root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton([upper, lower]));
+  const bend = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.2);
+  return { root, clip: new THREE.AnimationClip("bend", 1, [new THREE.QuaternionKeyframeTrack("lower.quaternion", [0, 1], [0, 0, 0, 1, ...bend.toArray()])]) };
+}
+/** Where the points of a skin are at one moment of a clip. */
+function posed(root: THREE.Object3D, clip: THREE.AnimationClip, time: number) {
+  const mixer = new THREE.AnimationMixer(root), points: THREE.Vector3[] = [];
+  mixer.clipAction(clip).play();
+  mixer.setTime(time);
+  root.updateMatrixWorld(true);
+  root.traverse((o) => { const mesh = o as THREE.SkinnedMesh; if (mesh.isSkinnedMesh) for (let i = 0; i < mesh.geometry.attributes.position.count; i++) points.push(mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)); });
+  return points;
+}
+
+test("a skin follows its bones the same way after a trip through GLB, also in a coarser level", async () => {
+  const { root, clip } = arm(), bytes = await writeGlb(root, { clips: [clip] }), read = await readGlb(bytes);
+  for (const time of [0, 0.5, 0.9]) {
+    const before = posed(root, clip, time), after = posed(read.scene, read.clips[0], time);
+    expect(after.length).toBe(before.length);
+    for (const [i, p] of before.entries()) expect(after[i].distanceTo(p)).toBeLessThan(1e-5);
+    if (time > 0.4) expect(Math.max(...after.map((p) => p.z))).toBeGreaterThan(0.4);
+  }
+  const less = await reduce(read.scene, 0.4, 0.2), top = posed(less, read.clips[0], 0.9);
+  expect(measure(less).triangles).toBeLessThan(measure(root).triangles * 0.6);
+  expect(Math.max(...top.map((p) => p.z))).toBeGreaterThan(0.4);
+  root.getObjectByName("lower")!.visible = false;
+  expect(writeGlb(root)).rejects.toThrow("lower");
+});
+
 test("fusing keeps the shape, the moving nodes and mirrored faces, and leaves one mesh per material", async () => {
   const red = new THREE.MeshStandardMaterial({ name: "red" }), blue = new THREE.MeshStandardMaterial({ name: "blue" });
   const root = new THREE.Group(), arm = new THREE.Group(), ball = new THREE.SphereGeometry(0.5, 32, 24);

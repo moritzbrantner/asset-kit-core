@@ -2,6 +2,7 @@
 // for everything that moves together. `fuse` does that, and welds equal vertices on the way.
 import { MeshoptSimplifier } from "meshoptimizer";
 import * as THREE from "three";
+import { clone } from "three/addons/utils/SkeletonUtils.js";
 
 type Bag = { material: THREE.Material; names: string[]; items: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; start: number; count: number }[]; shadow: boolean };
 
@@ -146,7 +147,7 @@ function join(names: string[], items: Bag["items"]) {
 /** A copy with about `share` of the triangles, for use from a distance. Small loose parts vanish first. */
 export async function reduce(root: THREE.Object3D, share: number, error = 0.02): Promise<THREE.Object3D> {
   await MeshoptSimplifier.ready;
-  const made = new Map<THREE.BufferGeometry, THREE.BufferGeometry>(), result = root.clone();
+  const made = new Map<THREE.BufferGeometry, THREE.BufferGeometry>(), result = clone(root);
   const drop: THREE.Object3D[] = [];
   const { min, max } = new THREE.Box3().setFromObject(root), size = max.distanceTo(min);
   result.traverse((object) => {
