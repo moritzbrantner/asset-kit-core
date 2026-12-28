@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validateBytes } from "gltf-validator";
 import * as THREE from "three";
+import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { fuse, reduce } from "./fuse.ts";
 import { writeGlb } from "./glb.ts";
 import { checkManifest, type Collision, type Kit, type KitManifest, type LevelFile, type Piece } from "./kit.ts";
@@ -55,7 +56,7 @@ export function frames(model: THREE.Object3D, clips: THREE.AnimationClip[]): str
 
 /** A clip has to move the fused model exactly as it moves the original. */
 export function sameMotion(before: THREE.Object3D, after: THREE.Object3D, clip: THREE.AnimationClip, key: string) {
-  const [a, b] = [before.clone(), after.clone()], names = [...new Set(clip.tracks.map(target).filter(Boolean))], p = new THREE.Vector3(), q = new THREE.Vector3();
+  const [a, b] = [clone(before), clone(after)], names = [...new Set(clip.tracks.map(target).filter(Boolean))], p = new THREE.Vector3(), q = new THREE.Vector3();
   const mixers = [a, b].map((root) => { const mixer = new THREE.AnimationMixer(root); mixer.clipAction(clip).play(); return mixer; });
   for (const share of [0, 0.23, 0.61]) {
     for (const [i, root] of [a, b].entries()) { mixers[i].setTime(share * clip.duration); root.updateMatrixWorld(true); }
@@ -97,7 +98,10 @@ export async function buildKit(kit: Kit, root: string, log: (text: string) => vo
 
   for await (const made of (await kit.pieces?.(buildContext(sources, root))) ?? []) {
     const moved = [...made.keep ?? [], ...frames(made.model, made.clips ?? []), ...(made.clips ?? []).flatMap((c) => c.tracks.map(target))].filter((name) => name && name !== made.model.name);
-    const model = made.separate ? made.model : fuse(made.model, moved);
+    // A skin hangs on every one of its bones, so there is nothing to join.
+    let skinned = false;
+    made.model.traverse((o) => { skinned ||= (o as THREE.SkinnedMesh).isSkinnedMesh === true; });
+    const model = made.separate || skinned ? made.model : fuse(made.model, moved);
     for (const clip of made.clips ?? []) sameMotion(made.model, model, clip, made.key);
     const levels = [{ model: model as THREE.Object3D, distance: 0 }, ...made.levels ?? []];
     for (const { share, distance } of made.reduce ?? []) levels.push({ model: await coarser(model, share, distance), distance });

@@ -1,6 +1,6 @@
 // Write and read GLB without a browser, a canvas or a FileReader, so that a kit can bake
 // what its systems grow, route or assemble and hand it to any engine.
-import { Accessor, Document, type GLTF, Logger, type Material as GltfMaterial, type Mesh as GltfMesh, type Node as GltfNode, type Texture as GltfTexture, WebIO } from "@gltf-transform/core";
+import { Accessor, Document, type GLTF, Logger, type Material as GltfMaterial, type Mesh as GltfMesh, type Node as GltfNode, type Skin, type Texture as GltfTexture, WebIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS, KHRMaterialsEmissiveStrength, KHRTextureBasisu } from "@gltf-transform/extensions";
 import * as THREE from "three";
 
@@ -52,6 +52,7 @@ export async function writeGlb(root: THREE.Object3D, options: { clips?: THREE.An
   const textures = new Map<THREE.Texture, GltfTexture>();
   const meshes = new Map<string, GltfMesh>();
   const nodes = new Map<string, GltfNode>();
+  const placed = new Map<THREE.Object3D, GltfNode>(), skinned: [THREE.SkinnedMesh, GltfNode][] = [];
   let emissive: KHRMaterialsEmissiveStrength | undefined;
 
   function accessor(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, name: string) {
@@ -154,6 +155,7 @@ export async function writeGlb(root: THREE.Object3D, options: { clips?: THREE.An
     result.setRotation([q.x, q.y, q.z, q.w]);
     if (source.userData.extras) result.setExtras(source.userData.extras);
     if (source.name) nodes.set(source.name, result);
+    placed.set(source, result);
     const instanced = source as THREE.InstancedMesh;
     if (instanced.isInstancedMesh) {
       const shared = await mesh(instanced);
@@ -164,13 +166,37 @@ export async function writeGlb(root: THREE.Object3D, options: { clips?: THREE.An
         if (size.lengthSq() === 0) continue;
         result.addChild(document.createNode(`${source.name || "instance"}-${i}`).setTranslation(at.toArray()).setRotation([turn.x, turn.y, turn.z, turn.w]).setScale(size.toArray()).setMesh(shared));
       }
-    } else if ((source as THREE.Mesh).isMesh) result.setMesh(await mesh(source as THREE.Mesh));
+    } else if ((source as THREE.Mesh).isMesh) {
+      result.setMesh(await mesh(source as THREE.Mesh));
+      if ((source as THREE.SkinnedMesh).isSkinnedMesh) skinned.push([source as THREE.SkinnedMesh, result]);
+    }
     for (const child of source.children) if (exported(child)) result.addChild(await node(child));
     return result;
   }
 
   const scene = document.createScene(root.name || "scene").addChild(await node(root));
   document.getRoot().setDefaultScene(scene);
+  // Meshes on the same skeleton share one skin. A joint that is hidden or lies outside the exported tree cannot be written.
+  const skins = new Map<string, Skin>();
+  for (const [source, target] of skinned) {
+    const { skeleton, bindMatrix } = source, key = `${skeleton.uuid}/${bindMatrix.elements}`;
+    let skin = skins.get(key);
+    if (!skin) {
+      const inverse = new Float32Array(skeleton.bones.length * 16), one = new THREE.Matrix4();
+      skin = document.createSkin(source.name);
+      for (const [i, bone] of skeleton.bones.entries()) {
+        const joint = placed.get(bone);
+        if (!joint) throw new Error(`${source.name || "A skinned mesh"} hangs on the bone ${bone.name}, which is not exported with it`);
+        skin.addJoint(joint);
+        one.multiplyMatrices(skeleton.boneInverses[i], bindMatrix).toArray(inverse, i * 16);
+        // The last row of a bind matrix has to be exactly 0 0 0 1.
+        for (const [k, n] of [[3, 0], [7, 0], [11, 0], [15, 1]]) inverse[i * 16 + k] = n;
+      }
+      skin.setInverseBindMatrices(document.createAccessor().setType("MAT4").setArray(inverse).setBuffer(buffer));
+      skins.set(key, skin);
+    }
+    target.setSkin(skin);
+  }
   if (options.extras) scene.setExtras(options.extras);
   const paths = { position: "translation", quaternion: "rotation", scale: "scale" } as const;
   for (const clip of options.clips ?? []) {
@@ -193,7 +219,7 @@ export async function writeGlb(root: THREE.Object3D, options: { clips?: THREE.An
 
 const threeNames = Object.fromEntries(Object.entries(attributeNames).map(([three, gltf]) => [gltf, three]));
 
-/** Read a GLB into three.js objects. Images stay encoded in `texture.userData.image`, so they can be written again. */
+/** Read a GLB into three.js objects, with its skins. Images stay encoded in `texture.userData.image`, so they can be written again. */
 export async function readGlb(bytes: Uint8Array): Promise<{ scene: THREE.Group; clips: THREE.AnimationClip[] }> {
   const document = await io().readBinary(bytes as Uint8Array<ArrayBuffer>);
   const materials = new Map<GltfMaterial | null, THREE.MeshStandardMaterial>();
@@ -251,8 +277,11 @@ export async function readGlb(bytes: Uint8Array): Promise<{ scene: THREE.Group; 
     if (!result) attributes.set(source, result = new THREE.BufferAttribute(source.getArray()!.slice() as THREE.TypedArray, source.getElementSize(), source.getNormalized()));
     return result;
   }
+  const joints = new Set(document.getRoot().listSkins().flatMap((skin) => skin.listJoints()));
+  const placed = new Map<GltfNode, THREE.Object3D>(), skinned: [THREE.SkinnedMesh, Skin][] = [];
   function node(source: GltfNode): THREE.Object3D {
-    const result = new THREE.Group();
+    const result = joints.has(source) ? new THREE.Bone() : new THREE.Group(), skin = source.getSkin();
+    placed.set(source, result);
     result.name = source.getName();
     result.position.fromArray(source.getTranslation());
     result.quaternion.fromArray(source.getRotation());
@@ -269,7 +298,8 @@ export async function readGlb(bytes: Uint8Array): Promise<{ scene: THREE.Group; 
       }
       const surface = material(primitive.getMaterial());
       if (geometry.attributes.color) surface.vertexColors = true;
-      const mesh = new THREE.Mesh(geometry, surface);
+      const mesh = skin ? new THREE.SkinnedMesh(geometry, surface) : new THREE.Mesh(geometry, surface);
+      if (skin) skinned.push([mesh as unknown as THREE.SkinnedMesh, skin]);
       mesh.name = `${source.getName()}:${index}`;
       result.add(mesh);
     }
@@ -281,6 +311,15 @@ export async function readGlb(bytes: Uint8Array): Promise<{ scene: THREE.Group; 
   const root = document.getRoot();
   const source = root.getDefaultScene() ?? root.listScenes()[0];
   for (const child of source?.listChildren() ?? []) scene.add(node(child));
+  const skeletons = new Map<Skin, THREE.Skeleton>();
+  for (const [mesh, skin] of skinned) {
+    let skeleton = skeletons.get(skin);
+    if (!skeleton) {
+      const inverse = skin.getInverseBindMatrices()?.getArray();
+      skeletons.set(skin, skeleton = new THREE.Skeleton(skin.listJoints().map((j) => placed.get(j) as THREE.Bone), skin.listJoints().map((_, i) => (inverse ? new THREE.Matrix4().fromArray(inverse, i * 16) : new THREE.Matrix4()))));
+    }
+    mesh.bind(skeleton, new THREE.Matrix4());
+  }
   const clips = root.listAnimations().map((animation) => new THREE.AnimationClip(animation.getName(), -1, animation.listChannels().flatMap((channel) => {
     const target = channel.getTargetNode()?.getName(), sampler = channel.getSampler()!;
     const times = sampler.getInput()!.getArray()!, values = sampler.getOutput()!.getArray()!;
