@@ -2,12 +2,12 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validateBytes } from "gltf-validator";
-import type * as THREE from "three";
+import * as THREE from "three";
 import { compressGlb, expandGlb } from "./compress.ts";
 import { fuse, reduce } from "./fuse.ts";
 import { writeGlb } from "./glb.ts";
 import { checkManifest, type Collision, type Kit, type KitManifest, type LevelFile, type Piece } from "./kit.ts";
-import { measure } from "./measure.ts";
+import { lost, measure } from "./measure.ts";
 import { shareImages } from "./share.ts";
 import { buildContext, dependencies, openSource, type OpenSource, sha256 } from "./sources.ts";
 
@@ -42,6 +42,47 @@ function collisionOf(entry: Record<string, any> | undefined): Collision {
   return "none";
 }
 
+const target = (track: THREE.KeyframeTrack) => track.name.slice(0, track.name.lastIndexOf("."));
+
+/** Nodes that a clip leaves alone but whose place its values are measured from. Fusing must not remove them. */
+export function frames(model: THREE.Object3D, clips: THREE.AnimationClip[]): string[] {
+  const names = new Set<string>(), still = new THREE.Matrix4();
+  for (const name of new Set(clips.flatMap((c) => c.tracks.map(target)).filter(Boolean))) for (let o = model.getObjectByName(name)?.parent; o && o !== model && o !== model.parent; o = o.parent) {
+    o.updateMatrix();
+    if (!o.matrix.equals(still)) names.add(o.name ||= `frame-${names.size}-${name}`);
+  }
+  return [...names];
+}
+
+/** A clip has to move the fused model exactly as it moves the original. */
+export function sameMotion(before: THREE.Object3D, after: THREE.Object3D, clip: THREE.AnimationClip, key: string) {
+  const [a, b] = [before.clone(), after.clone()], names = [...new Set(clip.tracks.map(target).filter(Boolean))], p = new THREE.Vector3(), q = new THREE.Vector3();
+  const mixers = [a, b].map((root) => { const mixer = new THREE.AnimationMixer(root); mixer.clipAction(clip).play(); return mixer; });
+  for (const share of [0, 0.23, 0.61]) {
+    for (const [i, root] of [a, b].entries()) { mixers[i].setTime(share * clip.duration); root.updateMatrixWorld(true); }
+    for (const name of names) {
+      const [x, y] = [a.getObjectByName(name), b.getObjectByName(name)];
+      if (!x || !y) throw new Error(`${key}: the clip ${clip.name} moves ${name}, which the ${x ? "fused " : ""}model does not have`);
+      // Two points tell a turn from a shift.
+      for (const at of [[0, 0, 0], [1, 0.5, 0.25]] as [number, number, number][]) if (p.set(...at).applyMatrix4(x.matrixWorld).distanceTo(q.set(...at).applyMatrix4(y.matrixWorld)) > 2e-3) throw new Error(`${key}: ${name} moves differently after fusing`);
+    }
+  }
+}
+
+/**
+ * A coarse level for use from `distance`. What it may be off by is about a pixel and a half there. If that loses a part or a
+ * material, it keeps more triangles.
+ */
+export async function coarser(model: THREE.Object3D, share: number, distance: number) {
+  const { min, max } = new THREE.Box3().setFromObject(model), size = max.distanceTo(min) || 1;
+  let error = Math.min(0.05, (distance * 0.0015) / size), less = model;
+  for (let turn = 0; turn < 8; turn++, error *= 0.6, share = Math.min(1, share * 1.5)) {
+    less = await reduce(model, share, error);
+    if (!lost(model, less).length) break;
+  }
+  return less;
+}
+
 export async function buildKit(kit: Kit, root: string, log: (text: string) => void = console.log): Promise<KitManifest> {
   const out = join(root, "dist/kit");
   await rm(out, { recursive: true, force: true });
@@ -56,14 +97,15 @@ export async function buildKit(kit: Kit, root: string, log: (text: string) => vo
   }
 
   for await (const made of (await kit.pieces?.(buildContext(sources, root))) ?? []) {
-    const moved = [...made.keep ?? [], ...(made.clips ?? []).flatMap((c) => c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf("."))))].filter((name) => name !== made.model.name);
+    const moved = [...made.keep ?? [], ...frames(made.model, made.clips ?? []), ...(made.clips ?? []).flatMap((c) => c.tracks.map(target))].filter((name) => name && name !== made.model.name);
     const model = made.separate ? made.model : fuse(made.model, moved);
+    for (const clip of made.clips ?? []) sameMotion(made.model, model, clip, made.key);
     const levels = [{ model: model as THREE.Object3D, distance: 0 }, ...made.levels ?? []];
-    for (const { share, distance } of made.reduce ?? []) levels.push({ model: await reduce(model, share, share < 0.15 ? 0.06 : 0.02), distance });
+    for (const { share, distance } of made.reduce ?? []) levels.push({ model: await coarser(model, share, distance), distance });
     const files: LevelFile[] = [];
     for (const [i, { model, distance }] of levels.entries()) {
       // A coarse level may have merged the nodes a clip moves. It then ships without that clip.
-      const clips = (made.clips ?? []).filter((clip) => !i || clip.tracks.every((t) => model.getObjectByName(t.name.slice(0, t.name.lastIndexOf(".")))));
+      const clips = (made.clips ?? []).filter((clip) => !i || clip.tracks.every((t) => model.getObjectByName(target(t))));
       const packed = shareImages(await writeGlb(model, { clips, extras: i ? undefined : made.data }), "../../textures/");
       for (const [name, bytes] of packed.images) if (!shared.has(name)) shared.set(name, await save(`textures/${name}`, bytes));
       const cost = measure(model);

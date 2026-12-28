@@ -27,3 +27,31 @@ export function measure(root: THREE.Object3D): Measure {
   if (box.isEmpty()) box.set(new THREE.Vector3(), new THREE.Vector3());
   return { triangles: Math.round(triangles), draws, materials: [...materials].sort(), bounds: { min: round(box.min.toArray()), max: round(box.max.toArray()) } };
 }
+
+/** Surface in square metres for each material. */
+export function surfaces(root: THREE.Object3D): Map<string, number> {
+  const areas = new Map<string, number>(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || object.userData.guide || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
+    const { index, attributes: { position }, groups } = mesh.geometry, list = [mesh.material].flat(), total = index?.count ?? position.count;
+    for (const { start, count, materialIndex } of list.length > 1 ? groups : [{ start: 0, count: total, materialIndex: 0 }]) {
+      let area = 0;
+      const at = (i: number, out: THREE.Vector3) => out.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+      for (let i = start; i + 2 < Math.min(total, start + count); i += 3) area += at(i + 1, b).sub(at(i, a)).cross(at(i + 2, c).sub(a)).length() / 2;
+      const name = list[materialIndex ?? 0].name;
+      areas.set(name, (areas.get(name) ?? 0) + area);
+    }
+  });
+  return areas;
+}
+
+/** What a coarse level is missing: a side of the outline, or most of a material that can be seen from afar. */
+export function lost(fine: THREE.Object3D, coarse: THREE.Object3D): string[] {
+  const [a, b] = [new THREE.Box3().setFromObject(fine), new THREE.Box3().setFromObject(coarse)], size = a.max.distanceTo(a.min), problems: string[] = [];
+  for (const side of ["min", "max"] as const) for (const axis of ["x", "y", "z"] as const) if (Math.abs(a[side][axis] - b[side][axis]) > size * 0.02) problems.push(`its ${side} ${axis} is off by ${Math.abs(a[side][axis] - b[side][axis]).toFixed(2)} m`);
+  const before = surfaces(fine), after = surfaces(coarse), whole = [...before.values()].reduce((n, x) => n + x, 0);
+  for (const [name, area] of before) if (area > whole * 0.03 && (after.get(name) ?? 0) < area * 0.65) problems.push(`${name || "a material"} keeps ${Math.round((100 * (after.get(name) ?? 0)) / area)} % of its surface`);
+  return problems;
+}

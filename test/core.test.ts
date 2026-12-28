@@ -6,8 +6,8 @@ import * as THREE from "three";
 import kit from "./fixture/kit.config.ts";
 import { windmill } from "./fixture/windmill.ts";
 import { compressGlb, expandGlb } from "../src/compress.ts";
-import { buildKit, checkKit } from "../src/build.ts";
-import { checkManifest, fuse, measure, reduce, random, readGlb, writeGlb } from "../src/index.ts";
+import { buildKit, checkKit, coarser, frames, sameMotion } from "../src/build.ts";
+import { checkManifest, fuse, lost, measure, reduce, random, readGlb, writeGlb } from "../src/index.ts";
 import { shareImages } from "../src/share.ts";
 import { fetchSource, openSource, sha256 } from "../src/sources.ts";
 
@@ -71,6 +71,29 @@ test("fusing keeps the shape, the moving nodes and mirrored faces, and leaves on
   const coarse = measure(await reduce(fused, 0.25));
   expect(coarse.triangles).toBeLessThan(before.triangles * 0.4);
   coarse.bounds.max.forEach((n, i) => expect(Math.abs(n - before.bounds.max[i])).toBeLessThan(0.1));
+});
+
+test("a part that swings inside a fixed frame still does after fusing", () => {
+  const root = new THREE.Group(), side = new THREE.Group(), arm = new THREE.Mesh(new THREE.BoxGeometry(1, 0.1, 0.1), new THREE.MeshStandardMaterial());
+  side.position.set(3, 0, 0);
+  side.rotation.y = Math.PI;
+  arm.name = "arm";
+  root.add(side.add(arm));
+  const half = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1);
+  const clip = new THREE.AnimationClip("swing", 1, [new THREE.QuaternionKeyframeTrack("arm.quaternion", [0, 1], [0, 0, 0, 1, ...half.toArray()])]);
+  expect(() => sameMotion(root, fuse(root, ["arm"]), clip, "arm")).toThrow("moves differently");
+  sameMotion(root, fuse(root, ["arm", ...frames(root, [clip])]), clip, "arm");
+});
+
+test("a coarse level keeps thin legs and round wheels", async () => {
+  const metal = new THREE.MeshStandardMaterial({ name: "metal" }), wood = new THREE.MeshStandardMaterial({ name: "wood" }), root = new THREE.Group();
+  root.add(new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 24, 96), wood).translateY(3));
+  for (const x of [-0.6, 0.6]) root.add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2, 24, 8), metal).translateX(x).translateY(1));
+  const fine = fuse(root);
+  expect(lost(fine, await reduce(fine, 0.004, 0.06)).length).toBeGreaterThan(0);
+  const coarse = await coarser(fine, 0.004, 120);
+  expect(lost(fine, coarse)).toEqual([]);
+  expect(measure(coarse).triangles).toBeLessThan(measure(fine).triangles * 0.4);
 });
 
 test("packed geometry comes back within a hair of what went in", async () => {
