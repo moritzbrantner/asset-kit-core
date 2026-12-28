@@ -96,6 +96,17 @@ test("a coarse level keeps thin legs and round wheels", async () => {
   expect(measure(coarse).triangles).toBeLessThan(measure(fine).triangles * 0.4);
 });
 
+test("a missing leg is noticed although its metal is found elsewhere", () => {
+  const metal = new THREE.MeshStandardMaterial({ name: "metal" }), table = (legs: number[]) => {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 1), metal).translateY(1));
+    for (const x of legs) root.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.05), metal).translateX(x).translateY(0.5));
+    return root;
+  };
+  expect(lost(table([-0.9, 0, 0.9]), table([-0.9, 0.9]))).toEqual([expect.stringContaining("empty")]);
+  expect(lost(table([-0.9, 0.9]), table([-0.9, 0.9]))).toEqual([]);
+});
+
 test("packed geometry comes back within a hair of what went in", async () => {
   const geometry = new THREE.TorusKnotGeometry(1, 0.3, 200, 24);
   geometry.setAttribute("_wind", new THREE.BufferAttribute(new Uint8Array(geometry.attributes.position.count * 4).map((_, i) => i % 251), 4, true));

@@ -47,11 +47,45 @@ export function surfaces(root: THREE.Object3D): Map<string, number> {
   return areas;
 }
 
-/** What a coarse level is missing: a side of the outline, or most of a material that can be seen from afar. */
+/** The cells of a grid that a surface passes through, with `cell` metres to a side. */
+function cells(root: THREE.Object3D, cell: number): Set<string> {
+  const found = new Set<string>(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), p = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || object.userData.guide || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
+    const { index, attributes: { position } } = mesh.geometry, total = index?.count ?? position.count;
+    const at = (i: number, out: THREE.Vector3) => out.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+    for (let i = 0; i + 2 < total; i += 3) {
+      at(i, a); at(i + 1, b); at(i + 2, c);
+      const n = Math.min(200, Math.max(1, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / (cell * 0.5))));
+      for (let u = 0; u <= n; u++) for (let v = 0; v <= n - u; v++) {
+        p.copy(a).multiplyScalar(1 - (u + v) / n).addScaledVector(b, u / n).addScaledVector(c, v / n).divideScalar(cell).floor();
+        found.add(`${p.x},${p.y},${p.z}`);
+      }
+    }
+  });
+  return found;
+}
+
+/** The share of the places a fine model fills where the coarse one has nothing near. */
+function bare(fine: THREE.Object3D, coarse: THREE.Object3D, cell: number) {
+  const there = cells(coarse, cell), wanted = cells(fine, cell), near = [-1, 0, 1];
+  let missing = 0;
+  for (const key of wanted) {
+    const [x, y, z] = key.split(",").map(Number);
+    if (!near.some((i) => near.some((j) => near.some((k) => there.has(`${x + i},${y + j},${z + k}`))))) missing++;
+  }
+  return missing / (wanted.size || 1);
+}
+
+/** What a coarse level is missing: a side of the outline, most of a material that can be seen from afar, or a part such as a leg. */
 export function lost(fine: THREE.Object3D, coarse: THREE.Object3D): string[] {
   const [a, b] = [new THREE.Box3().setFromObject(fine), new THREE.Box3().setFromObject(coarse)], size = a.max.distanceTo(a.min), problems: string[] = [];
   for (const side of ["min", "max"] as const) for (const axis of ["x", "y", "z"] as const) if (Math.abs(a[side][axis] - b[side][axis]) > size * 0.02) problems.push(`its ${side} ${axis} is off by ${Math.abs(a[side][axis] - b[side][axis]).toFixed(2)} m`);
   const before = surfaces(fine), after = surfaces(coarse), whole = [...before.values()].reduce((n, x) => n + x, 0);
   for (const [name, area] of before) if (area > whole * 0.03 && (after.get(name) ?? 0) < area * 0.65) problems.push(`${name || "a material"} keeps ${Math.round((100 * (after.get(name) ?? 0)) / area)} % of its surface`);
+  const gone = bare(fine, coarse, size / 28);
+  if (gone > 0.01) problems.push(`${(gone * 100).toFixed(1)} % of the places it fills are empty`);
   return problems;
 }
