@@ -3,7 +3,6 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validateBytes } from "gltf-validator";
 import * as THREE from "three";
-import { compressGlb, expandGlb } from "./compress.ts";
 import { fuse, reduce } from "./fuse.ts";
 import { writeGlb } from "./glb.ts";
 import { checkManifest, type Collision, type Kit, type KitManifest, type LevelFile, type Piece } from "./kit.ts";
@@ -109,7 +108,7 @@ export async function buildKit(kit: Kit, root: string, log: (text: string) => vo
       const packed = shareImages(await writeGlb(model, { clips, extras: i ? undefined : made.data }), "../../textures/");
       for (const [name, bytes] of packed.images) if (!shared.has(name)) shared.set(name, await save(`textures/${name}`, bytes));
       const cost = measure(model);
-      files.push({ level: `lod${i}`, ...await save(`models/${made.key}/lod${i}.glb`, kit.compress ? await compressGlb(packed.glb) : packed.glb), triangles: cost.triangles, materials: cost.materials.length, ...(i ? { distance } : {}) });
+      files.push({ level: `lod${i}`, ...await save(`models/${made.key}/lod${i}.glb`, packed.glb), triangles: cost.triangles, materials: cost.materials.length, ...(i ? { distance } : {}) });
     }
     pieces.push({
       key: made.key, title: made.title, family: made.family, tags: made.tags ?? [], files,
@@ -177,7 +176,7 @@ export async function checkKit(kit: Kit, root: string): Promise<string[]> {
     if (piece.origin.kind !== "made") continue;
     for (const file of piece.files) {
       const path = join(out, file.path);
-      const report = await validateBytes(await expandGlb(new Uint8Array(await readFile(path))), {
+      const report = await validateBytes(new Uint8Array(await readFile(path)), {
         externalResourceFunction: async (uri: string) => new Uint8Array(await readFile(join(dirname(path), decodeURIComponent(uri)))),
         maxIssues: 20,
       });

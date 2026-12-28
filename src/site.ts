@@ -1,6 +1,24 @@
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Kit } from "./kit.ts";
+import { compressGlb } from "./compress.ts";
+import type { Kit, KitManifest } from "./kit.ts";
+import { sha256 } from "./sources.ts";
+
+/**
+ * Pack the geometry of the page's own copy with meshopt, to a third or half of its size. The kit itself stays plain,
+ * because the games that load it read glTF without that extension.
+ */
+export async function packGeometry(kit: string) {
+  const file = join(kit, "kit.json"), manifest = await Bun.file(file).json() as KitManifest;
+  for (const piece of manifest.pieces) if (piece.origin.kind === "made") for (const level of piece.files) {
+    const bytes = await compressGlb(new Uint8Array(await readFile(join(kit, level.path))));
+    // Very small files grow. They stay as they are.
+    if (bytes.length >= level.bytes) continue;
+    await writeFile(join(kit, level.path), bytes);
+    Object.assign(level, { bytes: bytes.length, sha256: sha256(bytes) });
+  }
+  await writeFile(file, `${JSON.stringify(manifest, null, 1)}\n`);
+}
 
 /** Bundle the kit's `site/index.html` and put the built kit and the texture decoder beside it. */
 export async function buildSite(root: string) {
@@ -9,6 +27,7 @@ export async function buildSite(root: string) {
   const result = await Bun.build({ entrypoints: [join(root, "site/index.html")], outdir: out, minify: true, target: "browser", publicPath: "./" });
   if (!result.success) throw new AggregateError(result.logs, "The site did not bundle");
   await cp(join(root, "dist/kit"), join(out, "kit"), { recursive: true });
+  await packGeometry(join(out, "kit"));
   await mkdir(join(out, "basis"), { recursive: true });
   const three = dirname(Bun.resolveSync("three/package.json", root));
   for (const file of ["basis_transcoder.js", "basis_transcoder.wasm"]) await cp(join(three, "examples/jsm/libs/basis", file), join(out, "basis", file));

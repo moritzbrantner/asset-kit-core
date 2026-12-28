@@ -84,8 +84,6 @@ export type Kit = {
   title: string;
   sources?: Source[];
   pieces?(context: BuildContext): Promise<MadePiece[]> | AsyncIterable<MadePiece>;
-  /** Pack the geometry of made pieces with meshopt, as the bundles of asset-tooling do. A reader then needs its decoder. */
-  compress?: true;
   budget: { /** per made piece at full detail */ triangles: number; materials: number; /** whole kit */ megabytes: number };
 };
 export const defineKit = (kit: Kit) => kit;
