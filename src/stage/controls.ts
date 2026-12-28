@@ -26,7 +26,7 @@ export function parse(control: Control, raw: string | null): Value {
   }
 }
 /** Whole limits mean whole steps, unless the scene says otherwise. */
-const stepOf = (c: Control & { type: "range" }) => c.step ?? ([c.min, c.max, c.value].every(Number.isInteger) && c.max - c.min > 2 ? 1 : 0.01);
+const stepOf = (c: Control & { type: "range" }) => c.step ?? ([c.min, c.max, c.value].every(Number.isInteger) && c.max - c.min >= 2 ? 1 : 0.01);
 const shown = (n: number, step = 0.01) => n.toFixed(Math.max(0, Math.min(3, -Math.floor(Math.log10(step) + 1e-9))));
 
 export function controlPanel(controls: Control[], values: Values, change: (control: Control, value: Value) => void) {
