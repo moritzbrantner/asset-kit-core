@@ -16,7 +16,7 @@ type Look = {
   open?: true;
 };
 export const moods: Record<Mood, Look> = {
-  studio: { sky: "studio", sun: [0.556, 0.8, 0.6], color: "#fff4e6", power: 2.6, environment: 0.75, background: 0.5, blur: 0.55, exposure: 0.95 },
+  studio: { sky: "studio", sun: [0.556, 0.8, 0.6], color: "#fff4e6", power: 2.6, environment: 0.85, background: 0.2, blur: 0.6, exposure: 0.95 },
   workshop: { sky: "workshop", sun: [0.3, 0.9, 0.45], color: "#ffe2bd", power: 2.2, environment: 0.85, background: 0.55, blur: 0.3, exposure: 0.95 },
   day: { sky: "day", sun: [0.556, 0.74, 0.379], color: "#fff1da", power: 4.6, environment: 0.85, background: 1.5, blur: 0, exposure: 0.82, open: true },
   overcast: { sky: "overcast", sun: [0.6, 0.78, 0.1], color: "#f1f4f7", power: 1.1, environment: 0.95, background: 1.3, blur: 0, exposure: 0.85, open: true },
