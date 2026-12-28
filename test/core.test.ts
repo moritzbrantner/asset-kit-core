@@ -74,7 +74,7 @@ test("the example kit builds, checks and can be a source for another kit", async
     const again = await buildKit({ ...kit, name: "second", pieces: undefined, sources: [source] }, root, () => {});
     expect(again.pieces[0]).toMatchObject({ key: "windmill", origin: { kind: "source", source: "example" }, collision: { boxes: [{ max: [0.5, 3, 0.5] }] } });
     expect(await checkKit({ ...kit, sources: [source] }, root)).toEqual([]);
-    expect(fetchSource({ ...source, name: "bad", sha256: "0".repeat(64) }, root)).rejects.toThrow("the pin says");
+    await expect(fetchSource({ ...source, name: "bad", sha256: "0".repeat(64) }, root)).rejects.toThrow("the pin says");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
