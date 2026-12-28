@@ -25,6 +25,8 @@ export function parse(control: Control, raw: string | null): Value {
     }
   }
 }
+/** Whole limits mean whole steps, unless the scene says otherwise. */
+const stepOf = (c: Control & { type: "range" }) => c.step ?? ([c.min, c.max, c.value].every(Number.isInteger) && c.max - c.min > 2 ? 1 : 0.01);
 const shown = (n: number, step = 0.01) => n.toFixed(Math.max(0, Math.min(3, -Math.floor(Math.log10(step) + 1e-9))));
 
 export function controlPanel(controls: Control[], values: Values, change: (control: Control, value: Value) => void) {
@@ -35,8 +37,8 @@ export function controlPanel(controls: Control[], values: Values, change: (contr
     const label = element("label", { htmlFor: id }, control.label);
     if (control.type === "range") {
       const output = element("output", { for: id });
-      const write = (n: number) => { output.value = `${shown(n, control.step)}${control.unit ? ` ${control.unit}` : ""}`; };
-      const input = element("input", { id, type: "range", min: String(control.min), max: String(control.max), step: String(control.step ?? 0.01) });
+      const write = (n: number) => { output.value = `${shown(n, stepOf(control))}${control.unit ? ` ${control.unit}` : ""}`; };
+      const input = element("input", { id, type: "range", min: String(control.min), max: String(control.max), step: String(stepOf(control)) });
       input.value = String(values[control.key]);
       write(Number(input.value));
       input.oninput = () => { write(input.valueAsNumber); change(control, input.valueAsNumber); };
@@ -45,7 +47,7 @@ export function controlPanel(controls: Control[], values: Values, change: (contr
       const items = control.options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
       if (items.length <= 4) {
         const group = element("div", { role: "radiogroup", ariaLabel: control.label });
-        group.className = "segments";
+        group.className = items.reduce((n, o) => n + o.label.length + 3, 0) > 36 ? "segments pairs" : "segments";
         for (const item of items) {
           const input = element("input", { type: "radio", name: id, value: item.value, checked: values[control.key] === item.value });
           input.onchange = () => change(control, item.value);

@@ -51,6 +51,9 @@ button:disabled { opacity: 0.55; cursor: default; }
 .segments input { position: absolute; opacity: 0; pointer-events: none; }
 .segments span { display: grid; place-items: center; height: 100%; min-height: 2.1rem; padding: 0.25rem; text-align: center; line-height: 1.15; font-size: 0.82rem; cursor: pointer; }
 .segments label + label span { border-left: 1px solid var(--line); }
+.segments.pairs { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+.segments.pairs label:nth-child(odd) span { border-left: 0; }
+.segments.pairs label:nth-child(n + 3) span { border-top: 1px solid var(--line); }
 .segments span:hover { background: var(--tint); }
 .segments input:checked + span { background: var(--accent); color: var(--paper); }
 .segments input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -3px; }
