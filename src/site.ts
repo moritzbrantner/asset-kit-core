@@ -12,6 +12,8 @@ export async function packGeometry(kit: string) {
   const file = join(kit, "kit.json"), manifest = await Bun.file(file).json() as KitManifest;
   for (const piece of manifest.pieces) if (piece.origin.kind === "made") for (const level of piece.files) {
     const bytes = await compressGlb(new Uint8Array(await readFile(join(kit, level.path))));
+    // Very small files grow. They stay as they are.
+    if (bytes.length >= level.bytes) continue;
     await writeFile(join(kit, level.path), bytes);
     Object.assign(level, { bytes: bytes.length, sha256: sha256(bytes) });
   }

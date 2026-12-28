@@ -157,7 +157,8 @@ test("the example kit builds, checks and can be a source for another kit", async
     expect(again.pieces[0]).toMatchObject({ key: "windmill", origin: { kind: "source", source: "example" }, collision: { boxes: [{ max: [0.5, 3, 0.5] }] } });
     expect(await checkKit({ ...kit, sources: [source] }, root)).toEqual([]);
     // The kit a game loads stays plain. Only the page's copy is packed.
-    const built = await buildKit(kit, root, () => {}), out = join(root, "dist/kit"), file = join(out, built.pieces[0].files[0].path);
+    const ball = { key: "ball", title: "Ball", family: "Test", model: new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshStandardMaterial({ name: "ball" })), collision: "none" as const };
+    const built = await buildKit({ ...kit, pieces: async () => [ball] }, root, () => {}), out = join(root, "dist/kit"), file = join(out, built.pieces[0].files[0].path);
     expect(new TextDecoder().decode(await readFile(file))).not.toContain("EXT_meshopt_compression");
     await packGeometry(out);
     const packed = (await Bun.file(join(out, "kit.json")).json()).pieces[0].files[0], bytes = await readFile(file);
